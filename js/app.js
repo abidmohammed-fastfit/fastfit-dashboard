@@ -13,13 +13,17 @@ let f = { ...F0, ...store.get("filters", {}) };
 
 // ---- dates and filters
 const QUICK = { 1: "Today", 7: "7 days", 30: "30 days", 90: "90 days" };
-function range() {
+let began = null; // the first day with recorded visits. Days before it are left out, because zero there means "not recorded".
+function chosen() {
   const t = today();
   if (f.preset === "month") return [t.slice(0, 8) + "01", t];
   if (f.preset === "lastmonth") { const e = shift(t.slice(0, 8) + "01", -1); return [e.slice(0, 8) + "01", e]; }
   if (f.preset === "custom" && f.from && f.to) return [f.from, f.to];
   return [shift(t, 1 - (+f.preset || 30)), t];
 }
+function range() { const [a, b] = chosen(); return [began && a < began ? (b < began ? b : began) : a, b]; }
+// Comparing is only fair when the whole period before was recorded too. The first day itself is not a full day.
+const fair = () => { const [a, b] = range(); return !began || shift(a, -between(a, b) - 1) > began; };
 const query = (report, extra = "") => { const [a, b] = range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
 function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); refresh(); }
 const select = (label, value, opts, set) => h("label", { class: "pick" }, h("span", { class: "vh" }, label), h("select", { "aria-label": label, onchange: (e) => set(e.target.value) }, Object.entries(opts).map(([k, t]) => h("option", { value: k, selected: k === String(value) }, t))));
@@ -30,7 +34,8 @@ function drawFilters() {
     pills(f.preset, QUICK, (v) => setFilter({ preset: v }), "Dates"),
     h("button", { type: "button", class: "span" + (QUICK[f.preset] ? "" : " on"), onclick: datesDialog, title: "Choose other dates" }, a === b ? dayText(a) : dayText(a) + " to " + dayText(b)),
     select("Source", f.channel, channels, (v) => setFilter({ channel: v })), select("Page language", f.lang, { all: "Both languages", ar: "Arabic pages", en: "English pages" }, (v) => setFilter({ lang: v })),
-    h("label", { class: "check" }, h("input", { type: "checkbox", checked: f.compare, onchange: (e) => setFilter({ compare: e.target.checked }) }), "Compare"),
+    h("label", { class: "check", title: fair() ? null : "There are not enough recorded days before these dates to compare with yet." }, h("input", { type: "checkbox", checked: f.compare && fair(), disabled: !fair(), onchange: (e) => setFilter({ compare: e.target.checked }) }), "Compare"),
+    began && chosen()[0] < began ? h("span", { class: "hint" }, "Tracking started on " + dayText(began)) : null,
     off ? null : h("button", { type: "button", class: "btn quiet", onclick: () => setFilter({ ...F0, compare: f.compare }) }, "Clear")].filter(Boolean));
 }
 function datesDialog() {
@@ -107,7 +112,7 @@ const needs = (c) => { const n = CARDS[c.type].needs; return (typeof n === "func
 const titleOf = (c, d) => c.title || CARDS[c.type].name?.(c.opt, d) || CARDS[c.type].title;
 const node = new Map(); // card id -> { el, body, data }
 const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawCard(n.c); } });
-function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, compare: f.compare, goal, openLead, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
+function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, compare: f.compare && fair(), goal, openLead, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
 function drawCard(c) { const n = node.get(c.i); if (!n?.data) return; n.w = n.body.clientWidth; n.hh = n.body.clientHeight; if (!n.w) return; n.title.textContent = titleOf(c, n.data); const first = n.fresh; n.fresh = false; if (first) { n.el.classList.add("enter"); setTimeout(() => n.el.classList.remove("enter"), 1500); } try { CARDS[c.type].draw(n.body, n.data, context(c)); if (first) countUp(n.body); } catch (e) { console.error(c.type, e); n.body.replaceChildren(h("p", { class: "empty" }, "This card could not be drawn.")); } }
 async function loadCard(c) {
   const n = node.get(c.i); if (!n) return; const turn = (n.turn = (n.turn || 0) + 1); if (!(CARDS[c.type].live && n.data)) n.el.classList.add("busy");
@@ -302,11 +307,17 @@ function build() {
 }
 function signInPage(note) {
   me = null; view = null; stopPresent(); edit = null; root.className = ""; tipOff(); document.title = "Sign in · Website results";
-  loginPage(root, { note, sample: api.demo ? api.SAMPLE : null, enter: async (email, pass, stay) => { await api.signIn(email, pass, stay); try { return await api.call("start"); } catch (e) { if (e.status === 403) await api.signOut(); throw e; } }, done: (r) => open(r) });
+  loginPage(root, { note, sample: api.demo ? api.SAMPLE : null, enter: async (email, pass, stay) => { await api.signIn(email, pass, stay); try { return await first(); } catch (e) { if (e.status === 403) await api.signOut(); throw e; } }, done: (r) => open(r) });
 }
 function open(r) { me = r.me; boards = r.boards; root.className = store.get("wide", false) && !narrow() ? "wide" : ""; build(); show(); if (!calm()) els.nav.animate([{ transform: "translateX(-90px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 600, easing: "cubic-bezier(.22,1,.36,1)" }); }
+// Who is signed in and their boards, then the day the first visit was recorded (the page still works without that day)
+async function first() {
+  const r = await api.call("start");
+  if (!api.demo) began = (await api.report({ report: "status", days: 1, end: today(), lang: "all", channel: "all", extra: "" }).catch(() => []))[0]?.first_visit_at?.slice(0, 10) || null;
+  return r;
+}
 async function start() {
-  try { open(await api.call("start")); }
+  try { open(await first()); }
   catch (e) { if (e instanceof api.SignIn) return signInPage(); if (e.status === 403) { await api.signOut(); return signInPage(e.message); } root.replaceChildren(h("div", { class: "boot" }, h("p", {}, e.message), h("button", { type: "button", class: "btn", onclick: start }, "Try again"))); }
 }
 document.documentElement.dataset.theme = store.get("theme", "dark"); wear({ ...LOOK, ...store.get("look", {}) });

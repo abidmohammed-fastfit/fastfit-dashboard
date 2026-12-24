@@ -46,7 +46,7 @@ const isPop = (r) => r.type === "popup", isOffer = (r) => r.type === "offer", is
 export function findings({ totals, funnel, sources, landing_pages, hours, zoho_missing, elements }, ctx) {
   const t = good(totals), out = [], add = (tone, title, text, go) => out.push({ tone, title, text, go });
   const c = change(t.leads.value, t.leads.previous), v = change(t.visitors.value, t.visitors.previous);
-  if (c != null && Math.abs(c) >= 10) add(c > 0 ? "good" : "bad", `Leads are ${c > 0 ? "up" : "down"} ${Math.abs(c)}%`, `${num(t.leads.value)} now, ${num(t.leads.previous)} in the period before. Visitors ${v > 0 ? "went up " + v + "%" : v < 0 ? "went down " + -v + "%" : "stayed the same"}.`, "leads");
+  if (ctx.compare && c != null && Math.abs(c) >= 10) add(c > 0 ? "good" : "bad", `Leads are ${c > 0 ? "up" : "down"} ${Math.abs(c)}%`, `${num(t.leads.value)} now, ${num(t.leads.previous)} in the period before. Visitors ${v > 0 ? "went up " + v + "%" : v < 0 ? "went down " + -v + "%" : "stayed the same"}.`, "leads");
   const s = sources[0], all = sources.reduce((a, r) => a + r.first_leads, 0);
   if (s?.first_leads) add("", `${chan(s.channel)} brings the most leads`, `${num(s.first_leads)} of ${num(all)} leads first came from there.`, "sources");
   const seen = landing_pages.filter((p) => p.visitors >= 50), avg = rate(t.leads.value, t.visitors.value), best = [...seen].sort((a, b) => b.lead_rate_pct - a.lead_rate_pct)[0], worst = [...seen].filter((p) => p.lead_rate_pct < avg * 0.6).sort((a, b) => b.visitors - a.visitors)[0];
@@ -54,7 +54,7 @@ export function findings({ totals, funnel, sources, landing_pages, hours, zoho_m
   if (worst) add("bad", `${worst.campaign || worst.landing_path} gets visitors but few leads`, `${num(worst.visitors)} visitors, ${num(worst.leads)} lead${worst.leads === 1 ? "" : "s"}.`, "landing");
   const f = Object.fromEntries(funnel.map((r) => [r.step, r.people]));
   if (f.form_started > 20 && f.form_sent / f.form_started < 0.8) add("bad", `${num(f.form_started - f.form_sent)} people started the form and left`, `${num(rate(f.form_sent, f.form_started))} of every 100 finished it.`, "overview");
-  if (hours.length) { const D = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"], h_ = Array(24).fill(0), d = Array(7).fill(0); hours.forEach((r) => { h_[r.hour] += r.visits; d[r.weekday - 1] += r.visits; }); const b = h_.indexOf(Math.max(...h_)), a = (x) => (x % 12 || 12) + (x % 24 < 12 ? " am" : " pm"); add("", `${D[d.indexOf(Math.max(...d))]} are the busiest`, `Most visits come between ${a(b)} and ${a(b + 1)}.`, "sources"); }
+  if (hours.length && ctx.days >= 14) { const D = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"], h_ = Array(24).fill(0), d = Array(7).fill(0); hours.forEach((r) => { h_[r.hour] += r.visits; d[r.weekday - 1] += r.visits; }); const b = h_.indexOf(Math.max(...h_)), a = (x) => (x % 12 || 12) + (x % 24 < 12 ? " am" : " pm"); add("", `${D[d.indexOf(Math.max(...d))]} are the busiest`, `Most visits come between ${a(b)} and ${a(b + 1)}.`, "sources"); }
   if (zoho_missing.length) add("bad", `${num(zoho_missing.length)} form${zoho_missing.length === 1 ? "" : "s"} did not reach Zoho`, "Someone sent the form, but no lead was found in Zoho after one hour.", "zoho");
   const o = elements.filter(isOffer).sort((a, b) => b.leads - a.leads)[0]; if (o?.leads >= 3) add("", `“${o.name}” is the strongest offer`, `${num(o.clicks)} clicks, and ${num(o.leads)} leads had seen it.`, "popups");
   return out;
