@@ -25,7 +25,7 @@ function range() { const [a, b] = chosen(); return [began && a < began ? (b < be
 // Comparing is only fair when the whole period before was recorded too. The first day itself is not a full day.
 const fair = () => { const [a, b] = range(); return !began || shift(a, -between(a, b) - 1) > began; };
 // Zoho has leads from before the website was tracked, so these lists use the dates as they were chosen
-const ZOHO = ["lead_list", "lead_steps", "branches", "branch_leads"];
+const ZOHO = ["lead_list", "lead_steps", "branches", "branch_leads", "lead_followups", "call_steps"];
 const query = (report, extra = "") => { const [a, b] = ZOHO.includes(report) ? chosen() : range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
 function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); refresh(); }
 const select = (label, value, opts, set) => h("label", { class: "pick" }, h("span", { class: "vh" }, label), h("select", { "aria-label": label, onchange: (e) => set(e.target.value) }, Object.entries(opts).map(([k, t]) => h("option", { value: k, selected: k === String(value) }, t))));
@@ -80,10 +80,23 @@ async function openLead(id) {
   try {
     const [[l], steps] = await Promise.all([api.report(query("lead_story", id)), api.report(query("lead_journey", id))]);
     if (!l || l.crm_lead_id !== id) throw new Error("This lead was not found.");
-    const d = (n) => (n == null ? "Not yet" : n < 1 ? "Same day" : num1(n) + (n === 1 ? " day" : " days"));
+    const calls = h("div", {}, h("p", { class: "count" }, "Loading…")), d = (n) => (n == null ? "Not yet" : n < 1 ? "Same day" : num1(n) + (n === 1 ? " day" : " days"));
     el.replaceChildren(h("p", { class: "lt" }, leadTag(l.status), l.paid_total ? h("b", {}, num(l.paid_total) + " SAR paid") : null, /^\d{12,}$/.test(id) ? h("a", { class: "btn", href: "https://crm.zoho.com/crm/tab/Leads/" + id, target: "_blank", rel: "noopener noreferrer" }, "Open in Zoho") : null), h("dl", { class: "facts" }, [["First source", chan(l.first_touch_channel)], ["Last source", chan(l.last_touch_channel)], ["Source in Zoho", l.zoho_lead_source || "Empty"], ["Visits before the form", num(l.visits_before_lead)], ["First visit to lead", d(l.days_visit_to_lead)], ["Lead to paid intro", d(l.days_lead_to_intro)], ["Lead to member", d(l.days_lead_to_member)]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
-      stepsList(steps));
+      h("h3", {}, "Calls in Zoho"), calls, h("h3", {}, "On the website"), stepsList(steps));
+    callsOf(calls, id);
   } catch (e) { fail(el, e); }
+}
+// The calls load by themselves: if they are missing, the rest of the lead still shows.
+async function callsOf(el, id) {
+  const say = (t) => h("p", { class: "count" }, t);
+  try {
+    const [[s], list] = await Promise.all([api.report(query("call_status")), api.report(query("lead_calls", id))]);
+    if (!s?.ready) return el.replaceChildren(say("Calls are not copied from Zoho yet."));
+    const last = list.at(-1), talked = list.filter((r) => r.seconds > 0).length, until = `Calls since ${dayText(s.since)}${s.copied_until ? ", copied until " + timeText(s.copied_until) : ""}.`;
+    if (!last) return el.replaceChildren(say("No call found for this lead. " + until));
+    el.replaceChildren(h("dl", { class: "facts" }, [["Calls", num(list.length)], ["With talk time", num(talked)], ["First call", timeText(list[0].called_at)], ["Last call", timeText(last.called_at)]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
+      h("ol", { class: "steps" }, list.map((r) => h("li", {}, h("time", {}, timeText(r.called_at)), h("div", {}, h("b", { dir: "auto" }, `Call ${r.nr}` + (r.result ? ": " + r.result : "")), h("span", {}, [r.direction, r.seconds ? mins(r.seconds) : "no talk time"].filter(Boolean).join(", ")))))), say(until));
+  } catch (e) { if (!lost(e)) el.replaceChildren(say("The calls could not be loaded.")); }
 }
 async function openBranch(name) {
   const el = panel(name, "Leads of this branch, from " + dayText(chosen()[0])), OUT = { open: "Open", won: "Won", lost: "Lost" };
