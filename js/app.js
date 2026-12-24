@@ -24,7 +24,9 @@ function chosen() {
 function range() { const [a, b] = chosen(); return [began && a < began ? (b < began ? b : began) : a, b]; }
 // Comparing is only fair when the whole period before was recorded too. The first day itself is not a full day.
 const fair = () => { const [a, b] = range(); return !began || shift(a, -between(a, b) - 1) > began; };
-const query = (report, extra = "") => { const [a, b] = range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
+// Zoho has leads from before the website was tracked, so these lists use the dates as they were chosen
+const ZOHO = ["lead_list", "lead_steps"];
+const query = (report, extra = "") => { const [a, b] = ZOHO.includes(report) ? chosen() : range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
 function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); refresh(); }
 const select = (label, value, opts, set) => h("label", { class: "pick" }, h("span", { class: "vh" }, label), h("select", { "aria-label": label, onchange: (e) => set(e.target.value) }, Object.entries(opts).map(([k, t]) => h("option", { value: k, selected: k === String(value) }, t))));
 function drawFilters() {
@@ -121,7 +123,7 @@ const needs = (c) => { const n = CARDS[c.type].needs; return (typeof n === "func
 const titleOf = (c, d) => c.title || CARDS[c.type].name?.(c.opt, d) || CARDS[c.type].title;
 const node = new Map(); // card id -> { el, body, data }
 const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawCard(n.c); } });
-function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, compare: f.compare && fair(), goal, openLead, openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
+function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, from: chosen()[0], compare: f.compare && fair(), goal, openLead, openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
 function drawCard(c) { const n = node.get(c.i); if (!n?.data) return; n.w = n.body.clientWidth; n.hh = n.body.clientHeight; if (!n.w) return; n.title.textContent = titleOf(c, n.data); const first = n.fresh; n.fresh = false; if (first) { n.el.classList.add("enter"); setTimeout(() => n.el.classList.remove("enter"), 1500); } try { CARDS[c.type].draw(n.body, n.data, context(c)); if (first) countUp(n.body); } catch (e) { console.error(c.type, e); n.body.replaceChildren(h("p", { class: "empty" }, "This card could not be drawn.")); } }
 async function loadCard(c) {
   const n = node.get(c.i); if (!n) return; const turn = (n.turn = (n.turn || 0) + 1); if (!(CARDS[c.type].live && n.data)) n.el.classList.add("busy");
