@@ -25,7 +25,7 @@ function range() { const [a, b] = chosen(); return [began && a < began ? (b < be
 // Comparing is only fair when the whole period before was recorded too. The first day itself is not a full day.
 const fair = () => { const [a, b] = range(); return !began || shift(a, -between(a, b) - 1) > began; };
 // Zoho has leads from before the website was tracked, so these lists use the dates as they were chosen
-const ZOHO = ["lead_list", "lead_steps", "branches", "branch_leads", "lead_followups", "call_steps"];
+const ZOHO = ["lead_list", "lead_steps", "branches", "branch_leads", "lead_followups", "call_steps", "lead_box"];
 const query = (report, extra = "") => { const [a, b] = ZOHO.includes(report) ? chosen() : range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
 function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); refresh(); }
 const select = (label, value, opts, set) => h("label", { class: "pick" }, h("span", { class: "vh" }, label), h("select", { "aria-label": label, onchange: (e) => set(e.target.value) }, Object.entries(opts).map(([k, t]) => h("option", { value: k, selected: k === String(value) }, t))));
@@ -57,9 +57,9 @@ function dialog(title, body, ok, run, onclose) {
   document.body.append(d); d.showModal(); return d;
 }
 let toastT; function toast(t, act, run) { document.querySelector(".toast")?.remove(); const e = h("div", { class: "toast", role: "status" }, t, act ? h("button", { type: "button", onclick: () => { run(); e.remove(); } }, act) : null); document.body.append(e); clearTimeout(toastT); toastT = setTimeout(() => e.remove(), 6000); }
-function panel(title, sub) {
+function panel(title, sub, { wide, back } = {}) {
   document.querySelector("dialog.side")?.close();
-  const body = h("div", { class: "sb" }, h("p", { class: "wait" }, "Loading…")), d = h("dialog", { class: "side", onclose: () => { tipOff(); d.remove(); }, onclick: (e) => { if (e.target === d) d.close(); } }, h("div", { class: "in" }, h("header", {}, h("div", {}, h("h2", { dir: "auto" }, title), h("p", {}, sub)), h("button", { type: "button", class: "ib", "aria-label": "Close", onclick: () => d.close() }, icon("close"))), body));
+  const body = h("div", { class: "sb" }, h("p", { class: "wait" }, "Loading…")), d = h("dialog", { class: "side" + (wide ? " leadbox" : ""), onclose: () => { tipOff(); d.remove(); }, onclick: (e) => { if (e.target === d) d.close(); } }, h("div", { class: "in" }, h("header", {}, back ? h("button", { type: "button", class: "ib", "aria-label": "Back to the list", title: "Back to the list", onclick: back }, icon("left")) : null, h("div", { class: "ht" }, h("h2", { dir: "auto" }, title), h("p", {}, sub)), h("button", { type: "button", class: "ib", "aria-label": "Close", onclick: () => d.close() }, icon("close"))), body));
   document.body.append(d); d.showModal(); return body;
 }
 function lost(e) { if (e instanceof api.SignIn) { document.querySelectorAll("dialog").forEach((d) => d.close()); signInPage("Please sign in again."); return true; } return false; }
@@ -75,13 +75,13 @@ const stepsList = (steps) => h("ol", { class: "steps" }, steps.map((r) => {
     else if (r.element_name && !r.step.startsWith("form")) main += ": " + r.element_name;
     return h("li", { class: BIG.includes(r.step) ? "big" : "" }, h("time", {}, timeText(r.at)), h("div", {}, h("b", { dir: "auto" }, main), sub ? h("span", { dir: "auto" }, sub) : null));
 }));
-async function openLead(id) {
-  const el = panel(id, "The whole journey, in Riyadh time");
+async function openLead(id, back) {
+  const el = panel(id, "The whole journey, in Riyadh time", { back });
   try {
     const [[l], steps] = await Promise.all([api.report(query("lead_story", id)), api.report(query("lead_journey", id))]);
     if (!l || l.crm_lead_id !== id) throw new Error("This lead was not found.");
     const calls = h("div", {}, h("p", { class: "count" }, "Loading…")), d = (n) => (n == null ? "Not yet" : n < 1 ? "Same day" : num1(n) + (n === 1 ? " day" : " days"));
-    el.replaceChildren(h("p", { class: "lt" }, leadTag(l.status), l.paid_total ? h("b", {}, num(l.paid_total) + " SAR paid") : null, /^\d{12,}$/.test(id) ? h("a", { class: "btn", href: "https://crm.zoho.com/crm/tab/Leads/" + id, target: "_blank", rel: "noopener noreferrer" }, "Open in Zoho") : null), h("dl", { class: "facts" }, [["First source", chan(l.first_touch_channel)], ["Last source", chan(l.last_touch_channel)], ["Source in Zoho", l.zoho_lead_source || "Empty"], ["Visits before the form", num(l.visits_before_lead)], ["First visit to lead", d(l.days_visit_to_lead)], ["Lead to paid intro", d(l.days_lead_to_intro)], ["Lead to member", d(l.days_lead_to_member)]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
+    el.replaceChildren(h("p", { class: "lt" }, leadTag(l.status), l.paid_total ? h("b", {}, num(l.paid_total) + " SAR paid") : null, zohoLink(id) || null), h("dl", { class: "facts" }, [["First source", chan(l.first_touch_channel)], ["Last source", chan(l.last_touch_channel)], ["Source in Zoho", l.zoho_lead_source || "Empty"], ["Visits before the form", num(l.visits_before_lead)], ["First visit to lead", d(l.days_visit_to_lead)], ["Lead to paid intro", d(l.days_lead_to_intro)], ["Lead to member", d(l.days_lead_to_member)]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
       h("h3", {}, "Calls in Zoho"), calls, h("h3", {}, "On the website"), stepsList(steps));
     callsOf(calls, id);
   } catch (e) { fail(el, e); }
@@ -98,16 +98,35 @@ async function callsOf(el, id) {
       h("ol", { class: "steps" }, list.map((r) => h("li", {}, h("time", {}, timeText(r.called_at)), h("div", {}, h("b", { dir: "auto" }, `Call ${r.nr}` + (r.result ? ": " + r.result : "")), h("span", {}, [r.direction, r.seconds ? mins(r.seconds) : "no talk time"].filter(Boolean).join(", ")))))), say(until));
   } catch (e) { if (!lost(e)) el.replaceChildren(say("The calls could not be loaded.")); }
 }
-async function openBranch(name) {
-  const el = panel(name, "Leads of this branch, from " + dayText(chosen()[0])), OUT = { open: "Open", won: "Won", lost: "Lost" };
-  const load = async (what) => {
+// The leads behind a number. what and value: see rpt_lead_box.
+const WHAT = { all: "All leads", open: "Open", waiting: "No status yet", won: "Won", lost: "Lost", intro: "Paid intro", member: "Members" }, ONLY = { chosen: "Branch chosen", blank: "Not paid, no status yet", follow: "In follow-up", step: "Follow-up step" };
+const OUT = { open: "Open", won: "Won", lost: "Lost" }, zohoLink = (id) => /^\d{12,}$/.test(id) && h("a", { class: "btn", href: "https://crm.zoho.com/crm/tab/Leads/" + id, target: "_blank", rel: "noopener noreferrer" }, "Open in Zoho");
+function openBox(what = "all", value = "") {
+  const again = () => openBox(what, value), [a, b] = chosen(), place = what === "step" ? "" : value, name = what === "step" ? value : ONLY[what] || WHAT[what];
+  const el = panel(place ? `${name}, ${place}` : name, "Leads created " + (a === b ? "on " + dayText(a) : `from ${dayText(a)} to ${dayText(b)}`), { wide: 1 });
+  const line = (t, v, cls) => h("div", { class: cls }, h("dt", {}, t), h("dd", { dir: "auto" }, v));
+  const card = (r) => h("li", {},
+    h("header", {}, h("button", { type: "button", class: "link id", onclick: () => openLead(r.crm_lead_id, again) }, r.crm_lead_id), h("span", { class: "tag o-" + r.outcome }, OUT[r.outcome]), r.status !== "Lead" ? leadTag(r.status) : null, zohoLink(r.crm_lead_id)),
+    h("dl", {}, line("Became a lead", timeText(r.created_time)), line("Branch", r.branch + (r.confirmed || r.branch === "No branch in Zoho" ? "" : " (may be the default)")), line("Follow-up in Zoho", r.zoho_status || "No status yet"),
+      line("Calls", r.calls == null ? "Not known, before 23 Dec" : r.calls ? `${num(r.calls)}, last ${timeText(r.last_call_at)}` : "No call yet"), line("Last call result", r.last_result || "–"), line("First source", chan(r.channel)),
+      line("Form or first page", r.form_page || "–"), line("Intro paid", r.intro_paid_at ? dayText(r.intro_paid_at) : "Not yet"), line("Member since", r.member_paid_at ? dayText(r.member_paid_at) : "Not yet"),
+      r.paid ? line("Paid", num(r.paid) + " SAR") : null, r.lost_reason ? line("Why lost", r.lost_reason) : null));
+  const load = async (k) => {
+    what = k;
     try {
-      const l = await api.report(query("branch_leads", what + "|" + name)), t = l[0]?.people || 0;
-      table(el, [{ k: "crm_lead_id", t: "Zoho lead" }, { k: "created_time", t: "Became a lead", f: timeText }, { k: "outcome", t: "Outcome", f: (v) => OUT[v] }, { k: "confirmed", t: "Branch", f: (v) => (v ? "Chosen" : "Default?") }, { k: "zoho_status", t: "Status in Zoho" }, { k: "lost_reason", t: "Why lost" }, { k: "channel", t: "First source", f: chan }], l,
-        { sort: ["created_time"], search: "Find a lead or status", pick: (x) => openLead(x.crm_lead_id), tools: [pills(what, { all: "Everyone", ...OUT }, load, "Outcome"), h("span", { class: "count" }, t > l.length ? `Newest ${num(l.length)} of ${num(t)}` : num(t) + (t === 1 ? " lead" : " leads"))] });
-    } catch (e) { fail(el, e, () => load(what)); }
+      const l = await api.report(query("lead_box", k + "|" + value)), t = l[0] || {}, all = t.people || 0, list = h("ol", { class: "people" }), more = h("div", { class: "more" }), count = h("span", { class: "count" }); let q = "", n = 25;
+      const draw = () => {
+        const r = q ? l.filter((x) => [x.crm_lead_id, x.branch, x.zoho_status, x.last_result, x.form_page, chan(x.channel), x.lost_reason].join(" ").toLowerCase().includes(q)) : l;
+        count.textContent = q ? `${num(r.length)} found` : all > l.length ? `Newest ${num(l.length)} of ${num(all)}` : num(all) + (all === 1 ? " lead" : " leads");
+        list.replaceChildren(...(r.length ? r.slice(0, n).map(card) : [h("li", { class: "empty" }, q ? "Nothing matches your search." : "No leads here in these dates.")]));
+        more.replaceChildren(...(r.length > n ? [h("button", { type: "button", class: "btn quiet", onclick: () => { n += 50; draw(); } }, `Show more (${num(r.length - n)} left)`)] : []));
+      };
+      if (WHAT[k]) el.closest("dialog").querySelector("h2").textContent = place ? `${WHAT[k]}, ${place}` : WHAT[k];
+      el.replaceChildren(...[h("dl", { class: "facts four" }, line("Leads", num(all)), line("Called", num(t.n_called || 0)), line("Not paid and not called", num(t.n_uncalled || 0)), line("Paid", t.n_paid ? `${num(t.n_paid)} for ${num(t.n_money)} SAR` : "0")),
+        h("div", { class: "tools" }, WHAT[k] ? pills(k, WHAT, load, "Which leads") : null, count, h("input", { type: "search", placeholder: "Find a Zoho number, page or status", "aria-label": "Find a lead", oninput: (e) => { q = e.target.value.trim().toLowerCase(); n = 25; draw(); } })), list, more].filter(Boolean)); draw();
+    } catch (e) { fail(el, e, () => load(k)); }
   };
-  load("all");
+  load(what);
 }
 async function openPerson(r) {
   if (r.crm_lead_id) return openLead(r.crm_lead_id);
@@ -147,7 +166,7 @@ const needs = (c) => { const n = CARDS[c.type].needs; return (typeof n === "func
 const titleOf = (c, d) => c.title || CARDS[c.type].name?.(c.opt, d) || CARDS[c.type].title;
 const node = new Map(); // card id -> { el, body, data }
 const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawCard(n.c); } });
-function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, from: chosen()[0], compare: f.compare && fair(), goal, openBranch, openLead, openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
+function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, from: chosen()[0], to: chosen()[1], compare: f.compare && fair(), goal, openBox, openLead: (id) => openLead(id), openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
 function drawCard(c) { const n = node.get(c.i); if (!n?.data) return; n.w = n.body.clientWidth; n.hh = n.body.clientHeight; if (!n.w) return; n.title.textContent = titleOf(c, n.data); const first = n.fresh; n.fresh = false; if (first) { n.el.classList.add("enter"); setTimeout(() => n.el.classList.remove("enter"), 1500); } try { CARDS[c.type].draw(n.body, n.data, context(c)); if (first) countUp(n.body); } catch (e) { console.error(c.type, e); n.body.replaceChildren(h("p", { class: "empty" }, "This card could not be drawn.")); } }
 async function loadCard(c) {
   const n = node.get(c.i); if (!n) return; const turn = (n.turn = (n.turn || 0) + 1); if (!(CARDS[c.type].live && n.data)) n.el.classList.add("busy");
