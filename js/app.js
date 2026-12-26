@@ -92,10 +92,13 @@ async function callsOf(el, id) {
   try {
     const [[s], list] = await Promise.all([api.report(query("call_status")), api.report(query("lead_calls", id))]);
     if (!s?.ready) return el.replaceChildren(say("Calls are not copied from Zoho yet."));
-    const last = list.at(-1), talked = list.filter((r) => r.seconds > 0).length, until = `Calls since ${dayText(s.since)}${s.copied_until ? ", copied until " + timeText(s.copied_until) : ""}.`;
-    if (!last) return el.replaceChildren(say("No call found for this lead. " + until));
-    el.replaceChildren(h("dl", { class: "facts" }, [["Calls", num(list.length)], ["With talk time", num(talked)], ["First call", timeText(list[0].called_at)], ["Last call", timeText(last.called_at)]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
-      h("ol", { class: "steps" }, list.map((r) => h("li", {}, h("time", {}, timeText(r.called_at)), h("div", {}, h("b", { dir: "auto" }, `Call ${r.nr}` + (r.result ? ": " + r.result : "")), h("span", {}, [r.direction, r.seconds ? mins(r.seconds) : "no talk time"].filter(Boolean).join(", ")))))), say(until));
+    const calls = list.filter((r) => r.kind !== "marked"), marked = list.length - calls.length, last = calls.at(-1), ours = (r) => !/inbound|incoming|missed/i.test(r.direction || ""), days = new Map(), talked = calls.filter((r) => r.seconds > 0).length, until = `Calls since ${dayText(s.since)}${s.copied_until ? ", copied until " + timeText(s.copied_until) : ""}.`;
+    if (!list.length) return el.replaceChildren(say("No call found for this lead. " + until));
+    let nr = 0; const dayCount = (rows) => { const m = rows.filter((r) => r.kind === "marked").length, c = rows.length - m; return [c || !m ? `${num(c)} ${c === 1 ? "call" : "calls"}` : null, m ? `${num(m)} marked as done` : null].filter(Boolean).join(", "); };
+    for (const r of list) { const k = dayText(r.called_at); days.set(k, [...(days.get(k) || []), { ...r, name: r.kind === "marked" ? "Follow-up marked as done" : ours(r) ? `Follow-up ${++nr}` : "Call from the lead" }]); }
+    const callRow = (r) => h("li", {}, h("time", {}, timeText(r.called_at)), h("div", {}, h("b", { dir: "auto" }, r.name + (r.result ? ": " + r.result : "")), h("span", {}, r.kind === "marked" ? "Planned for this time, no phone call in Zoho" : [r.direction, r.seconds ? mins(r.seconds) : "no talk time"].filter(Boolean).join(", "))));
+    el.replaceChildren(h("dl", { class: "facts" }, [["Follow-ups", num(calls.filter(ours).length) + " of 7"], ["Days called", num(new Set(calls.filter(ours).map((r) => dayText(r.called_at))).size)], ["All phone calls", num(calls.length)], ["With talk time", num(talked)], ["Marked as done, no call", num(marked)], ["First call", last ? timeText(calls[0].called_at) : "Not yet"], ["Last call", last ? timeText(last.called_at) : "Not yet"]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))),
+      ...[...days].flatMap(([day, rows]) => [h("h4", { class: "day" }, `${day}: ${dayCount(rows)}`), h("ol", { class: "steps" }, rows.map(callRow))]), say(until));
   } catch (e) { if (!lost(e)) el.replaceChildren(say("The calls could not be loaded.")); }
 }
 // The leads behind a number. what and value: see rpt_lead_box.
