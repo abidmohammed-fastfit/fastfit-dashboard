@@ -168,7 +168,7 @@ const safeCards = (list) => (Array.isArray(list) ? list : []).filter((c) => CARD
 const needs = (c) => { const n = CARDS[c.type].needs; return (typeof n === "function" ? n(c.opt) : n).map((x) => (Array.isArray(x) ? x : [x, ""])); };
 const titleOf = (c, d) => c.title || CARDS[c.type].name?.(c.opt, d) || CARDS[c.type].title;
 const node = new Map(); // card id -> { el, body, data }
-const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawSoon(n); } });
+const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3 && (!target.hasChildNodes() || target.querySelector("svg[role=img]"))) drawSoon(n); } }); // only charts need a new drawing, lists fit by themselves
 // Only cards on or near the screen are drawn, a few per frame, so a click never waits for the whole page. The others are drawn when they come near.
 let eye = null, queue = [];
 const watch = () => { eye?.disconnect(); queue = []; eye = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) { const n = node.get(target.dataset.id); if (!n) continue; n.near = isIntersecting; if (isIntersecting && n.due) drawSoon(n); } }, { root: els.main, rootMargin: "500px 0px" }); };
