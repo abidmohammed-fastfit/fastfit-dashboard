@@ -54,7 +54,7 @@ async function demoCall(action, body) {
   if (action === "team_change") { store.set("team", team.map((m) => (m.user_id === body.user_id ? { ...m, ...(body.role ? { role: body.role } : {}), ...(typeof body.active === "boolean" ? { active: body.active } : {}) } : m))); return body.new_password ? { password: "sample-only" } : { ok: true }; }
 }
 
-// Reports: asked for together, and remembered for five minutes
+// Reports: asked for in groups of 12, top of the page first, so a slow report far down holds up nothing above it. And remembered for five minutes
 const cache = new Map(); let wait = null;
 export const clearReports = () => cache.clear();
 export const forget = (q) => cache.delete(JSON.stringify(q));
@@ -66,8 +66,8 @@ export function report(q) {
   (wait ||= []).push({ q, done, fail });
   if (wait.length === 1) setTimeout(async () => {
     const all = wait; wait = null;
-    for (let i = 0; i < all.length; i += 40) {
-      const part = all.slice(i, i + 40);
+    for (let i = 0; i < all.length; i += 12) {
+      const part = all.slice(i, i + 12);
       call("reports", { list: part.map((x) => x.q) }).then((r) => part.forEach((x, j) => (r[j]?.rows ? x.done(r[j].rows) : x.fail(new Error(r[j]?.error || "Did not load.")))), (e) => part.forEach((x) => x.fail(e)));
     }
   }, 0);

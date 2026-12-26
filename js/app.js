@@ -27,7 +27,7 @@ const fair = () => { const [a, b] = range(); return !began || shift(a, -between(
 // Zoho has leads from before the website was tracked, so these lists use the dates as they were chosen
 const ZOHO = ["lead_list", "lead_steps", "branches", "branch_leads", "lead_followups", "call_steps", "lead_box"];
 const query = (report, extra = "") => { const [a, b] = ZOHO.includes(report) ? chosen() : range(); return { report, days: Math.min(400, between(a, b) + 1), end: b, lang: f.lang, channel: f.channel, extra }; };
-function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); refresh(); }
+function setFilter(p) { f = { ...f, ...p }; store.set("filters", f); drawFilters(); requestAnimationFrame(() => setTimeout(refresh)); } // the pressed button moves first, then the cards change
 const select = (label, value, opts, set) => h("label", { class: "pick" }, h("span", { class: "vh" }, label), h("select", { "aria-label": label, onchange: (e) => set(e.target.value) }, Object.entries(opts).map(([k, t]) => h("option", { value: k, selected: k === String(value) }, t))));
 function drawFilters() {
   const [a, b] = range(), channels = Object.fromEntries([["all", "All sources"], ...[...new Set([...CHANNELS, ...(f.channel === "all" ? [] : [f.channel])])].map((c) => [c, chan(c)])]);
@@ -168,12 +168,17 @@ const safeCards = (list) => (Array.isArray(list) ? list : []).filter((c) => CARD
 const needs = (c) => { const n = CARDS[c.type].needs; return (typeof n === "function" ? n(c.opt) : n).map((x) => (Array.isArray(x) ? x : [x, ""])); };
 const titleOf = (c, d) => c.title || CARDS[c.type].name?.(c.opt, d) || CARDS[c.type].title;
 const node = new Map(); // card id -> { el, body, data }
-const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawCard(n.c); } });
+const ro = new ResizeObserver((all) => { for (const { target } of all) { const n = node.get(target.dataset.i); if (n?.data && Math.abs(n.w - target.clientWidth) + Math.abs(n.hh - target.clientHeight) > 3) drawSoon(n); } });
+// Only cards on or near the screen are drawn, a few per frame, so a click never waits for the whole page. The others are drawn when they come near.
+let eye = null, queue = [];
+const watch = () => { eye?.disconnect(); queue = []; eye = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) { const n = node.get(target.dataset.id); if (!n) continue; n.near = isIntersecting; if (isIntersecting && n.due) drawSoon(n); } }, { root: els.main, rootMargin: "500px 0px" }); };
+function drawSoon(n) { n.due = true; if (!n.near || queue.includes(n)) return; queue.push(n); if (queue.length === 1) requestAnimationFrame(drawQueue); }
+function drawQueue() { const t0 = performance.now(); while (queue.length && performance.now() - t0 < 12) { const n = queue.shift(); if (n.due && node.get(n.c.i) === n) { n.due = false; drawCard(n.c); } } if (queue.length) requestAnimationFrame(drawQueue); }
 function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, from: chosen()[0], to: chosen()[1], compare: f.compare && fair(), goal, openBox, openLead: (id) => openLead(id), openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
 function drawCard(c) { const n = node.get(c.i); if (!n?.data) return; n.w = n.body.clientWidth; n.hh = n.body.clientHeight; if (!n.w) return; n.title.textContent = titleOf(c, n.data); const first = n.fresh; n.fresh = false; if (first) { n.el.classList.add("enter"); setTimeout(() => n.el.classList.remove("enter"), 1500); } try { CARDS[c.type].draw(n.body, n.data, context(c)); if (first) countUp(n.body); } catch (e) { console.error(c.type, e); n.body.replaceChildren(h("p", { class: "empty" }, "This card could not be drawn.")); } }
 async function loadCard(c) {
   const n = node.get(c.i); if (!n) return; const turn = (n.turn = (n.turn || 0) + 1); if (!(CARDS[c.type].live && n.data)) n.el.classList.add("busy");
-  try { const list = needs(c), r = await Promise.all(list.map(([a, b]) => api.report(query(a, b)))); if (n.turn !== turn) return; n.data = Object.fromEntries(list.map(([a], i) => [a, r[i]])); n.el.classList.remove("busy"); drawCard(c); }
+  try { const list = needs(c), r = await Promise.all(list.map(([a, b]) => api.report(query(a, b)))); if (n.turn !== turn) return; n.data = Object.fromEntries(list.map(([a], i) => [a, r[i]])); n.el.classList.remove("busy"); drawSoon(n); }
   catch (e) { if (n.turn !== turn) return; n.el.classList.remove("busy"); n.data = null; fail(n.body, e, () => loadCard(c)); }
 }
 function countUp(el) {
@@ -183,10 +188,10 @@ function refresh() { tipOff(); cards.forEach(loadCard); drawStamp(); }
 function makeCard(c) {
   const T = CARDS[c.type], title = h("h2", { dir: "auto" }, titleOf(c)), body = h("div", { class: "body", "data-i": c.i }), tip = T.tip?.(c.opt) || T.help;
   const el = h("section", { class: "card t-" + c.type + (T.bare ? " bare" : ""), "data-id": c.i, "aria-label": titleOf(c) }, h("header", {}, title, tip ? h("button", { type: "button", class: "q", "aria-label": "What is this?", onclick: (e) => { e.stopPropagation(); pop(e.currentTarget, h("p", {}, tip)); } }, "?") : null, h("button", { type: "button", class: "ib dots", "aria-label": "More for this card", onclick: (e) => { e.stopPropagation(); cardMenu(e.currentTarget, c); } }, icon("more"))), body);
-  node.set(c.i, { c, el, body, title, fresh }); size(c); ro.observe(body); if (edit) dress(c); return el;
+  node.set(c.i, { c, el, body, title, fresh }); size(c); ro.observe(body); eye.observe(el); if (edit) dress(c); return el;
 }
 const size = (c) => { const e = node.get(c.i).el; e.style.setProperty("--w", c.w); e.style.setProperty("--m", Math.min(6, Math.max(c.w <= 3 ? 2 : 3, Math.ceil(c.w / 2) + (c.w > 4 ? 3 : 0)))); e.style.setProperty("--h", c.h); e.classList.toggle("small", c.w <= 3); };
-function paint() { ro.disconnect(); node.clear(); tipOff(); els.grid.classList.toggle("editing", !!edit); els.grid.replaceChildren(...cards.map(makeCard)); if (fresh) { fresh = false; [...els.grid.children].slice(0, 14).forEach((e, i) => e.animate([{ opacity: 0, transform: "translateY(26px) scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: i * 45, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" })); } if (!cards.length) els.grid.replaceChildren(h("div", { class: "blank" }, h("p", {}, "This board is empty."), h("button", { type: "button", class: "btn main", onclick: () => { if (!edit) startEdit(); library(); } }, icon("plus"), "Add the first card"))); cards.forEach(loadCard); }
+function paint() { ro.disconnect(); watch(); node.clear(); tipOff(); els.grid.classList.toggle("editing", !!edit); els.grid.replaceChildren(...cards.map(makeCard)); if (fresh) { fresh = false; [...els.grid.children].slice(0, 14).forEach((e, i) => e.animate([{ opacity: 0, transform: "translateY(26px) scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: i * 45, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" })); } if (!cards.length) els.grid.replaceChildren(h("div", { class: "blank" }, h("p", {}, "This board is empty."), h("button", { type: "button", class: "btn main", onclick: () => { if (!edit) startEdit(); library(); } }, icon("plus"), "Add the first card"))); cards.forEach(loadCard); }
 
 function pop(at, ...kids) {
   document.querySelector(".pop")?.remove();
