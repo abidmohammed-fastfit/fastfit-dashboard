@@ -175,7 +175,7 @@ const watch = () => { eye?.disconnect(); queue = []; eye = new IntersectionObser
 function drawSoon(n) { n.due = true; if (!n.near || queue.includes(n)) return; queue.push(n); if (queue.length === 1) requestAnimationFrame(drawQueue); }
 function drawQueue() { const t0 = performance.now(); while (queue.length && performance.now() - t0 < 12) { const n = queue.shift(); if (n.due && node.get(n.c.i) === n) { n.due = false; drawCard(n.c); } } if (queue.length) requestAnimationFrame(drawQueue); }
 // Paper has no scrolling: draw every waiting card first
-addEventListener("beforeprint", () => { for (const n of node.values()) if (n.due) { n.due = false; drawCard(n.c); } });
+addEventListener("beforeprint", () => { for (const n of node.values()) if (n.due) { n.due = n.fresh = false; drawCard(n.c); } }); // not fresh: no numbers counting up from 0
 function context(c) { return { id: c.i, opt: c.opt, f, days: query("x").days, from: chosen()[0], to: chosen()[1], compare: f.compare && fair(), goal, openBox, openLead: (id) => openLead(id), openPerson, openPage, setGoals: goalsDialog, go: (p) => { location.hash = p; }, setFilter, setOpt: (o) => { c.opt = { ...c.opt, ...o }; loadCard(c); } }; }
 function drawCard(c) { const n = node.get(c.i); if (!n?.data) return; n.w = n.body.clientWidth; n.hh = n.body.clientHeight; if (!n.w) return; n.title.textContent = titleOf(c, n.data); const first = n.fresh; n.fresh = false; if (first) { n.el.classList.add("enter"); setTimeout(() => n.el.classList.remove("enter"), 1500); } try { CARDS[c.type].draw(n.body, n.data, context(c)); if (first) countUp(n.body); } catch (e) { console.error(c.type, e); n.body.replaceChildren(h("p", { class: "empty" }, "This card could not be drawn.")); } }
 async function loadCard(c) {
